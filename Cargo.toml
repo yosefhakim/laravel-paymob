@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 description = "Paymob payment gateway integration for Laravel Rust and Rust apps."
+repository = "https://github.com/yosefhakim/laravel-paymob"
+homepage = "https://github.com/yosefhakim/laravel-paymob"
+readme = "README.md"
+keywords = ["laravel", "paymob", "payment", "egypt", "mena"]
+categories = ["api-bindings", "web-programming"]
 
 [features]
 default = ["laravel"]
