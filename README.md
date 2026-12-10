@@ -1,5 +1,10 @@
 # laravel-paymob
 
+[[https://img.shields.io/crates/v/laravel-paymob.svg]](https://crates.io/crates/laravel-paymob)
+[[https://docs.rs/laravel-paymob/badge.svg]](https://docs.rs/laravel-paymob)
+[[https://github.com/yosefhakim/laravel-paymob/actions/workflows/ci.yml/badge.svg]](https://github.com/yosefhakim/laravel-paymob/actions/workflows/ci.yml)
+[[https://img.shields.io/badge/license-MIT-blue.svg]](LICENSE)
+
 Paymob payment gateway integration (Intention API, Unified Checkout, and constant-time HMAC-SHA512 verification) for **Laravel Rust** and standalone Rust applications.
 
 > **Disclaimer:** This is an independent, community-maintained open-source crate and is not officially affiliated with Paymob. Always test thoroughly in Paymob Sandbox mode before going live.
