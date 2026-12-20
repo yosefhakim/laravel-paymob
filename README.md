@@ -5,7 +5,7 @@
 [![CI](https://github.com/yosefhakim/laravel-paymob/actions/workflows/ci.yml/badge.svg)](https://github.com/yosefhakim/laravel-paymob/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Paymob payment gateway integration (Intention API, Unified Checkout, constant-time HMAC-SHA512 verification, and idempotent webhook processing) for **Laravel Rust** and standalone Rust applications.
+Paymob payment gateway integration (Intention API, Unified Checkout, Refund & Void, constant-time HMAC-SHA512 verification, idempotent webhook processing, typed `WebhookEvent`, zero-network `PaymobClient::fake()`, and MCP-ready `PaymobDoctor` diagnostics) for **Laravel Rust 0.4+** and standalone Rust applications.
 
 > **Disclaimer:** This is an independent, community-maintained open-source crate and is not officially affiliated with Paymob. Always test thoroughly in Paymob Sandbox mode before going live.
 
@@ -34,7 +34,7 @@ PAYMOB_REGION=egypt
 
 Supported regions: `egypt`, `ksa`, `uae`, or a custom base URL.
 
-## Quick Start (Laravel Rust)
+## Quick Start (Laravel Rust 0.4+)
 
 Register `PaymobServiceProvider` in `src/app.rs`:
 
@@ -48,18 +48,20 @@ Application::configure()
     });
 ```
 
-Inject `PaymobClient` in any route handler:
+Create an intention using type-safe `Amount`:
 
 ```rust
 use laravel::container::Inject;
 use laravel::prelude::*;
-use laravel_paymob::{BillingData, CreateIntentionRequest, PaymobClient};
+use laravel_paymob::{Amount, BillingData, CreateIntentionRequest, PaymobClient};
 use serde_json::json;
 
 pub async fn checkout(paymob: Inject<PaymobClient>) -> laravel::Result<Redirect> {
+    let amount = Amount::from_major(100, 0).expect("valid amount");
+
     let intention = paymob
         .create_intention(&CreateIntentionRequest {
-            amount: 10000, // 100.00 EGP in piastres
+            amount: amount.as_minor(),
             currency: "EGP".into(),
             payment_methods: vec![json!(123456)],
             billing_data: BillingData::minimal("Youssef", "Hakim", "user@example.com", "+201010101010"),
@@ -76,37 +78,70 @@ pub async fn checkout(paymob: Inject<PaymobClient>) -> laravel::Result<Redirect>
 }
 ```
 
-## Verifying Webhook HMAC & Preventing Duplicates (Idempotency)
-
-For signature verification alone:
+## Refunds & Voids
 
 ```rust
-use laravel_paymob::{TransactionCallbackObj, verify_transaction_hmac};
-
-let is_valid = verify_transaction_hmac(&hmac_secret, &callback_obj, &received_hmac);
+let refund = paymob.refund_transaction(transaction_id, Amount::from_major(50, 0).unwrap().as_minor()).await?;
+let voided = paymob.void_transaction(transaction_id).await?;
 ```
 
-To verify HMAC **and** ignore duplicate webhook retries (recommended in production):
+## Verifying Webhook HMAC, Idempotency & Typed Events
 
 ```rust
-use laravel_paymob::{InMemoryIdempotencyStore, WebhookStatus, process_transaction_webhook};
+use laravel_paymob::{
+    InMemoryIdempotencyStore, WebhookEvent, WebhookStatus, process_transaction_webhook,
+};
 
 let store = InMemoryIdempotencyStore::new();
 
 match process_transaction_webhook(&hmac_secret, &callback_obj, &received_hmac, &store) {
-    WebhookStatus::Accepted => {
-        // Update order status once
-    }
+    WebhookStatus::Accepted => match callback_obj.event() {
+        WebhookEvent::Succeeded { transaction_id, order_id, .. } => {
+            // Mark order paid once
+        }
+        WebhookEvent::Refunded { .. } | WebhookEvent::Voided { .. } => {
+            // Update order status
+        }
+        _ => {}
+    },
     WebhookStatus::Duplicate { transaction_id } => {
-        // Already processed — acknowledge with 200 OK without updating again
+        // Already processed — acknowledge with 200 OK
     }
     WebhookStatus::InvalidSignature => {
-        // Reject with 401/403 (transaction ID is NOT stored, so forged requests cannot poison the store)
+        // Reject with 401/403 (transaction ID is NOT stored)
     }
 }
 ```
 
-In production with multiple instances, implement the `IdempotencyStore` trait backed by your database or Redis.
+## Testing Without Network (`PaymobClient::fake()`)
+
+```rust
+use laravel_paymob::{PaymobClient, Region};
+
+let client = PaymobClient::fake(Region::Egypt);
+assert_eq!(client.fake_intentions_count(), 0);
+```
+
+## Configuration Diagnostics (`PaymobDoctor` / MCP-Ready JSON)
+
+```rust
+use laravel_paymob::{PaymobDoctor, Region};
+
+let report = PaymobDoctor::diagnose(
+    &secret_key,
+    &public_key,
+    &hmac_secret,
+    &Region::Egypt,
+    Some("https://example.com/webhooks/paymob"),
+);
+println!("{}", report.to_json_pretty().unwrap());
+```
+
+Catches test/live key mixups, region prefix mismatches, missing/short HMAC secrets, and non-HTTPS webhook URLs.
+
+## AI Coding Agents
+
+A bundled [`SKILL.md`](SKILL.md) provides concise integration guardrails for Claude Code, Cursor, Codex, and MCP workflows.
 
 ## License
 
