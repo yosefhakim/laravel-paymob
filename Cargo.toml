@@ -1,9 +1,9 @@
 [package]
 name = "laravel-paymob"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
-description = "Paymob payment gateway integration for Laravel Rust and Rust apps."
+description = "Paymob payment gateway integration (Intention API, Refund/Void, HMAC-SHA512, Idempotency, Fake client, Doctor diagnostics) for Laravel Rust and Rust apps."
 repository = "https://github.com/yosefhakim/laravel-paymob"
 readme = "README.md"
 keywords = ["laravel", "paymob", "payment", "egypt", "mena"]
@@ -14,7 +14,7 @@ default = ["laravel"]
 laravel = ["dep:laravel-rust"]
 
 [dependencies]
-laravel-rust = { version = "0.2.0", default-features = false, optional = true }
+laravel-rust = { version = "0.4.0", default-features = false, optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

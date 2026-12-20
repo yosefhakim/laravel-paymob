@@ -20,6 +20,34 @@ pub struct CallbackSourceData {
     pub kind: String,
 }
 
+/// High-level typed event derived from a [`TransactionCallbackObj`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WebhookEvent {
+    Succeeded {
+        transaction_id: u64,
+        order_id: u64,
+        amount_cents: u64,
+        currency: String,
+    },
+    Pending {
+        transaction_id: u64,
+        order_id: u64,
+    },
+    Refunded {
+        transaction_id: u64,
+        order_id: u64,
+    },
+    Voided {
+        transaction_id: u64,
+        order_id: u64,
+    },
+    Failed {
+        transaction_id: u64,
+        order_id: u64,
+        error_occured: bool,
+    },
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct TransactionCallbackObj {
     pub id: u64,
@@ -40,6 +68,41 @@ pub struct TransactionCallbackObj {
     pub pending: bool,
     pub source_data: CallbackSourceData,
     pub success: bool,
+}
+
+impl TransactionCallbackObj {
+    /// Classifies Paymob's raw boolean flags into a single typed [`WebhookEvent`].
+    pub fn event(&self) -> WebhookEvent {
+        if self.is_voided {
+            WebhookEvent::Voided {
+                transaction_id: self.id,
+                order_id: self.order.id,
+            }
+        } else if self.is_refunded {
+            WebhookEvent::Refunded {
+                transaction_id: self.id,
+                order_id: self.order.id,
+            }
+        } else if self.pending {
+            WebhookEvent::Pending {
+                transaction_id: self.id,
+                order_id: self.order.id,
+            }
+        } else if self.success && !self.error_occured {
+            WebhookEvent::Succeeded {
+                transaction_id: self.id,
+                order_id: self.order.id,
+                amount_cents: self.amount_cents,
+                currency: self.currency.clone(),
+            }
+        } else {
+            WebhookEvent::Failed {
+                transaction_id: self.id,
+                order_id: self.order.id,
+                error_occured: self.error_occured,
+            }
+        }
+    }
 }
 
 /// Concatenates the 20 Paymob transaction fields in exact lexicographical order
@@ -132,5 +195,60 @@ mod tests {
 
         obj.amount_cents = 100;
         assert!(!verify_transaction_hmac(secret, &obj, &valid_hmac));
+    }
+
+    #[test]
+    fn classifies_webhook_events_accurately() {
+        let mut obj = sample_obj();
+        assert_eq!(
+            obj.event(),
+            WebhookEvent::Succeeded {
+                transaction_id: 192036465,
+                order_id: 217503754,
+                amount_cents: 100000,
+                currency: "EGP".into(),
+            }
+        );
+
+        obj.pending = true;
+        assert_eq!(
+            obj.event(),
+            WebhookEvent::Pending {
+                transaction_id: 192036465,
+                order_id: 217503754,
+            }
+        );
+
+        obj.is_refunded = true;
+        assert_eq!(
+            obj.event(),
+            WebhookEvent::Refunded {
+                transaction_id: 192036465,
+                order_id: 217503754,
+            }
+        );
+
+        obj.is_voided = true;
+        assert_eq!(
+            obj.event(),
+            WebhookEvent::Voided {
+                transaction_id: 192036465,
+                order_id: 217503754,
+            }
+        );
+
+        obj.is_voided = false;
+        obj.is_refunded = false;
+        obj.pending = false;
+        obj.success = false;
+        obj.error_occured = true;
+        assert_eq!(
+            obj.event(),
+            WebhookEvent::Failed {
+                transaction_id: 192036465,
+                order_id: 217503754,
+                error_occured: true,
+            }
+        );
     }
 }

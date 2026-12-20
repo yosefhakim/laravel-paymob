@@ -1,6 +1,8 @@
+use std::sync::{Arc, Mutex};
+
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::error::PaymobError;
 
@@ -100,7 +102,7 @@ pub struct CreateIntentionRequest {
     pub expiration: Option<u64>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct IntentionResponse {
     pub id: String,
     pub client_secret: String,
@@ -110,25 +112,105 @@ pub struct IntentionResponse {
     pub intention_order_id: Option<u64>,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct TransactionActionResponse {
+    pub id: u64,
+    #[serde(default)]
+    pub success: bool,
+    #[serde(default)]
+    pub pending: bool,
+    #[serde(default)]
+    pub is_refunded: bool,
+    #[serde(default)]
+    pub is_voided: bool,
+    #[serde(default)]
+    pub amount_cents: u64,
+    #[serde(default)]
+    pub currency: String,
+}
+
+#[derive(Debug, Default)]
+struct FakeState {
+    intentions_created: usize,
+    refunds: Vec<(u64, u64)>,
+    voids: Vec<u64>,
+}
+
+#[derive(Debug, Clone)]
+enum ClientBackend {
+    Live { http: Client, secret_key: String },
+    Fake { state: Arc<Mutex<FakeState>> },
+}
+
 #[derive(Debug, Clone)]
 pub struct PaymobClient {
-    http: Client,
-    secret_key: String,
+    backend: ClientBackend,
     public_key: String,
     region: Region,
 }
 
 impl PaymobClient {
+    /// Creates a live Paymob API client targeting the selected [`Region`].
     pub fn new(
         secret_key: impl Into<String>,
         public_key: impl Into<String>,
         region: Region,
     ) -> Self {
         Self {
-            http: Client::new(),
-            secret_key: secret_key.into(),
+            backend: ClientBackend::Live {
+                http: Client::new(),
+                secret_key: secret_key.into(),
+            },
             public_key: public_key.into(),
             region,
+        }
+    }
+
+    /// Creates an in-memory fake client for unit and integration tests.
+    ///
+    /// Never makes network requests and never requires Paymob credentials.
+    pub fn fake(region: Region) -> Self {
+        Self {
+            backend: ClientBackend::Fake {
+                state: Arc::new(Mutex::new(FakeState::default())),
+            },
+            public_key: "pk_fake_test".to_string(),
+            region,
+        }
+    }
+
+    /// Returns how many fake intentions were recorded (always `0` in live mode).
+    pub fn fake_intentions_count(&self) -> usize {
+        match &self.backend {
+            ClientBackend::Fake { state } => {
+                state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .intentions_created
+            }
+            ClientBackend::Live { .. } => 0,
+        }
+    }
+
+    /// Returns how many fake refunds were recorded (always `0` in live mode).
+    pub fn fake_refunds_count(&self) -> usize {
+        match &self.backend {
+            ClientBackend::Fake { state } => state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .refunds
+                .len(),
+            ClientBackend::Live { .. } => 0,
+        }
+    }
+
+    /// Returns how many fake voids were recorded (always `0` in live mode).
+    pub fn fake_voids_count(&self) -> usize {
+        match &self.backend {
+            ClientBackend::Fake { state } => {
+                state.lock().unwrap_or_else(|e| e.into_inner()).voids.len()
+            }
+            ClientBackend::Live { .. } => 0,
         }
     }
 
@@ -136,25 +218,138 @@ impl PaymobClient {
         &self,
         request: &CreateIntentionRequest,
     ) -> Result<IntentionResponse, PaymobError> {
-        let url = format!("{}/v1/intention/", self.region.base_url());
-        let response = self
-            .http
-            .post(&url)
-            .header("Authorization", format!("Token {}", self.secret_key))
-            .json(request)
-            .send()
-            .await?;
+        match &self.backend {
+            ClientBackend::Fake { state } => {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.intentions_created += 1;
+                let seq = guard.intentions_created;
+                Ok(IntentionResponse {
+                    id: format!("pi_fake_{seq}"),
+                    client_secret: format!("cs_fake_{seq}"),
+                    special_reference: request.special_reference.clone(),
+                    intention_order_id: Some(900_000 + seq as u64),
+                })
+            }
+            ClientBackend::Live { http, secret_key } => {
+                let url = format!("{}/v1/intention/", self.region.base_url());
+                let response = http
+                    .post(&url)
+                    .header("Authorization", format!("Token {secret_key}"))
+                    .json(request)
+                    .send()
+                    .await?;
 
-        let status = response.status();
-        if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
-            return Err(PaymobError::Api {
-                status: status.as_u16(),
-                body,
-            });
+                let status = response.status();
+                if !status.is_success() {
+                    let body = response.text().await.unwrap_or_default();
+                    return Err(PaymobError::Api {
+                        status: status.as_u16(),
+                        body,
+                    });
+                }
+
+                Ok(response.json::<IntentionResponse>().await?)
+            }
         }
+    }
 
-        Ok(response.json::<IntentionResponse>().await?)
+    /// Issues a full or partial refund against a settled Paymob transaction.
+    ///
+    /// Endpoint: `POST /api/acceptance/void_refund/refund`
+    pub async fn refund_transaction(
+        &self,
+        transaction_id: u64,
+        amount_cents: u64,
+    ) -> Result<TransactionActionResponse, PaymobError> {
+        match &self.backend {
+            ClientBackend::Fake { state } => {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.refunds.push((transaction_id, amount_cents));
+                Ok(TransactionActionResponse {
+                    id: transaction_id,
+                    success: true,
+                    pending: false,
+                    is_refunded: true,
+                    is_voided: false,
+                    amount_cents,
+                    currency: "EGP".to_string(),
+                })
+            }
+            ClientBackend::Live { http, secret_key } => {
+                let url = format!(
+                    "{}/api/acceptance/void_refund/refund",
+                    self.region.base_url()
+                );
+                let payload = json!({
+                    "transaction_id": transaction_id.to_string(),
+                    "amount_cents": amount_cents.to_string(),
+                });
+                let response = http
+                    .post(&url)
+                    .header("Authorization", format!("Token {secret_key}"))
+                    .json(&payload)
+                    .send()
+                    .await?;
+
+                let status = response.status();
+                if !status.is_success() {
+                    let body = response.text().await.unwrap_or_default();
+                    return Err(PaymobError::Api {
+                        status: status.as_u16(),
+                        body,
+                    });
+                }
+
+                Ok(response.json::<TransactionActionResponse>().await?)
+            }
+        }
+    }
+
+    /// Voids an unsettled Paymob transaction.
+    ///
+    /// Endpoint: `POST /api/acceptance/void_refund/void`
+    pub async fn void_transaction(
+        &self,
+        transaction_id: u64,
+    ) -> Result<TransactionActionResponse, PaymobError> {
+        match &self.backend {
+            ClientBackend::Fake { state } => {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.voids.push(transaction_id);
+                Ok(TransactionActionResponse {
+                    id: transaction_id,
+                    success: true,
+                    pending: false,
+                    is_refunded: false,
+                    is_voided: true,
+                    amount_cents: 0,
+                    currency: "EGP".to_string(),
+                })
+            }
+            ClientBackend::Live { http, secret_key } => {
+                let url = format!("{}/api/acceptance/void_refund/void", self.region.base_url());
+                let payload = json!({
+                    "transaction_id": transaction_id.to_string(),
+                });
+                let response = http
+                    .post(&url)
+                    .header("Authorization", format!("Token {secret_key}"))
+                    .json(&payload)
+                    .send()
+                    .await?;
+
+                let status = response.status();
+                if !status.is_success() {
+                    let body = response.text().await.unwrap_or_default();
+                    return Err(PaymobError::Api {
+                        status: status.as_u16(),
+                        body,
+                    });
+                }
+
+                Ok(response.json::<TransactionActionResponse>().await?)
+            }
+        }
     }
 
     pub fn unified_checkout_url(&self, client_secret: &str) -> String {
@@ -179,5 +374,48 @@ mod tests {
             url,
             "https://accept.paymob.com/unifiedcheckout/?publicKey=pk_test_456&clientSecret=cs_test_789"
         );
+    }
+
+    #[tokio::test]
+    async fn fake_client_records_intention_refund_and_void_without_network() {
+        let client = PaymobClient::fake(Region::Egypt);
+        let intention = client
+            .create_intention(&CreateIntentionRequest {
+                amount: 10000,
+                currency: "EGP".into(),
+                payment_methods: vec![json!(6101589)],
+                billing_data: BillingData::minimal(
+                    "Youssef",
+                    "Hakim",
+                    "user@example.com",
+                    "+201010101010",
+                ),
+                items: vec![],
+                special_reference: Some("ord-42".into()),
+                notification_url: None,
+                redirection_url: None,
+                expiration: None,
+            })
+            .await
+            .expect("fake intention succeeds");
+
+        assert_eq!(intention.id, "pi_fake_1");
+        assert_eq!(intention.special_reference.as_deref(), Some("ord-42"));
+        assert_eq!(client.fake_intentions_count(), 1);
+
+        let refunded = client
+            .refund_transaction(591951920, 5000)
+            .await
+            .expect("fake refund succeeds");
+        assert!(refunded.is_refunded);
+        assert_eq!(refunded.amount_cents, 5000);
+        assert_eq!(client.fake_refunds_count(), 1);
+
+        let voided = client
+            .void_transaction(591951920)
+            .await
+            .expect("fake void succeeds");
+        assert!(voided.is_voided);
+        assert_eq!(client.fake_voids_count(), 1);
     }
 }
