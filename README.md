@@ -1,11 +1,18 @@
-# laravel-paymob
+<p align="center">
+  <img src="assets/banner.svg" alt="laravel-paymob animated architecture banner" width="100%" />
+</p>
 
-[![Crates.io](https://img.shields.io/crates/v/laravel-paymob.svg)](https://crates.io/crates/laravel-paymob)
-[![Docs.rs](https://docs.rs/laravel-paymob/badge.svg)](https://docs.rs/laravel-paymob)
-[![CI](https://github.com/yosefhakim/laravel-paymob/actions/workflows/ci.yml/badge.svg)](https://github.com/yosefhakim/laravel-paymob/actions/workflows/ci.yml)
-[![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<p align="center">
+  <a href="https://crates.io/crates/laravel-paymob"><img src="https://img.shields.io/crates/v/laravel-paymob.svg?style=flat-square&color=10b981" alt="Crates.io" /></a>
+  <a href="https://docs.rs/laravel-paymob"><img src="https://docs.rs/laravel-paymob/badge.svg?style=flat-square" alt="Docs.rs" /></a>
+  <a href="https://github.com/yosefhakim/laravel-paymob/actions/workflows/ci.yml"><img src="https://github.com/yosefhakim/laravel-paymob/actions/workflows/ci.yml/badge.svg?style=flat-square" alt="CI" /></a>
+  <a href="https://github.com/yosefhakim/ShipCheck"><img src="https://img.shields.io/badge/scanned_with-ShipCheck-0ea5e9?style=flat-square" alt="Scanned with ShipCheck" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square" alt="MIT License" /></a>
+</p>
 
-Paymob payment gateway integration (Intention API, Unified Checkout, Refund & Void, constant-time HMAC-SHA512 verification, idempotent webhook processing, typed `WebhookEvent`, zero-network `PaymobClient::fake()`, and MCP-ready `PaymobDoctor` diagnostics) for **Laravel Rust 0.4+** and standalone Rust applications.
+<p align="center">
+  <strong>Paymob payment gateway integration</strong> (Intention API, Unified Checkout, Refund &amp; Void, constant-time HMAC-SHA512 verification, idempotent webhooks, zero-network <code>PaymobClient::fake()</code>, and MCP-ready <code>PaymobDoctor</code> diagnostics) for <strong>Laravel Rust 0.4+</strong> and standalone Rust apps.
+</p>
 
 > **Disclaimer:** This is an independent, community-maintained open-source crate and is not officially affiliated with Paymob. Always test thoroughly in Paymob Sandbox mode before going live.
 
@@ -138,6 +145,10 @@ println!("{}", report.to_json_pretty().unwrap());
 ```
 
 Catches test/live key mixups, region prefix mismatches, missing/short HMAC secrets, and non-HTTPS webhook URLs.
+
+## Security & Pre-Deployment Scanning
+
+This repository is scanned with **[ShipCheck](https://github.com/yosefhakim/ShipCheck)** — an open-source Rust + Laravel Rust pre-deployment security scanner (live demo at **[jox.prod.page](https://jox.prod.page)**) — alongside automated GitHub Actions CI, CodeQL, and RustSec `cargo audit`.
 
 ## AI Coding Agents
 
