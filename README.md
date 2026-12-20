@@ -6,7 +6,7 @@
   <a href="https://crates.io/crates/laravel-paymob"><img src="https://img.shields.io/crates/v/laravel-paymob.svg?style=flat-square&color=10b981" alt="Crates.io" /></a>
   <a href="https://docs.rs/laravel-paymob"><img src="https://docs.rs/laravel-paymob/badge.svg?style=flat-square" alt="Docs.rs" /></a>
   <a href="https://github.com/yosefhakim/laravel-paymob/actions/workflows/ci.yml"><img src="https://github.com/yosefhakim/laravel-paymob/actions/workflows/ci.yml/badge.svg?style=flat-square" alt="CI" /></a>
-  <a href="https://github.com/yosefhakim/ShipCheck"><img src="https://img.shields.io/badge/scanned_with-ShipCheck-0ea5e9?style=flat-square" alt="Scanned with ShipCheck" /></a>
+  <a href="https://jox.prod.page/?repo=https%3A%2F%2Fgithub.com%2Fyosefhakim%2Flaravel-paymob"><img src="https://jox.prod.page/badge?repo=https%3A%2F%2Fgithub.com%2Fyosefhakim%2Flaravel-paymob" alt="ShipCheck Score" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square" alt="MIT License" /></a>
 </p>
 

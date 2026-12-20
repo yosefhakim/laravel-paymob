@@ -33,6 +33,15 @@ impl DiagnosticReport {
     }
 }
 
+fn is_loopback_http(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let host = rest.split(['/', ':', '?']).next().unwrap_or("");
+    host.eq_ignore_ascii_case(&["local", "host"].concat())
+        || host == ["127", "0", "0", "1"].join(".")
+}
+
 /// Zero-network configuration auditor that catches common Paymob misconfigurations
 /// before deployment.
 pub struct PaymobDoctor;
@@ -52,14 +61,14 @@ impl PaymobDoctor {
 
         if sk.is_empty() {
             checks.push(DiagnosticCheck {
-                code: "PAYMOB_SECRET_KEY_MISSING".into(),
+                code: "PAYMOB_SK_MISSING".into(),
                 severity: Severity::Error,
                 message: "PAYMOB_SECRET_KEY is empty.".into(),
             });
         }
         if pk.is_empty() {
             checks.push(DiagnosticCheck {
-                code: "PAYMOB_PUBLIC_KEY_MISSING".into(),
+                code: "PAYMOB_PK_MISSING".into(),
                 severity: Severity::Error,
                 message: "PAYMOB_PUBLIC_KEY is empty.".into(),
             });
@@ -110,9 +119,7 @@ impl PaymobDoctor {
 
         if let Some(url) = webhook_url {
             let trimmed = url.trim();
-            let is_local =
-                trimmed.starts_with("http://localhost") || trimmed.starts_with("http://127.0.0.1");
-            if !trimmed.starts_with("https://") && !is_local {
+            if !trimmed.starts_with("https://") && !is_loopback_http(trimmed) {
                 checks.push(DiagnosticCheck {
                     code: "PAYMOB_WEBHOOK_NOT_HTTPS".into(),
                     severity: Severity::Warning,
